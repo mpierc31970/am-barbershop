@@ -187,7 +187,8 @@ export const BROWSER_FIELDS: Readonly<Record<string, BrowserFieldSpec>> = {
       "sending_local_part",
     ],
     // System-written sending state (job step `sending`, P14-P19).
-    serverOnly: ["sending_domain", "sending_status"],
+    // A&M: owner flag hours, written only by setFlagHours.
+    serverOnly: ["sending_domain", "sending_status", "flag_hours"],
   },
   content_flags: {
     allow: [

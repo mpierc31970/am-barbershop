@@ -34,6 +34,7 @@ function booking(over: Partial<BookingView> = {}): BookingView {
     note: "",
     status: "requested",
     flagged: false,
+    canAct: true,
     ...over,
   };
 }

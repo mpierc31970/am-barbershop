@@ -64,7 +64,6 @@ export {
   isFlagged,
   OWNER_FLAG_HOURS,
   MAX_FLAG_HOURS,
-  getFlagHours,
   setFlagHours,
   rescheduleBooking,
   setBookingStatus,

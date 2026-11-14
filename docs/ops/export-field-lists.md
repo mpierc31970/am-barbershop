@@ -110,6 +110,7 @@ Restore mode: skip.
 - `legal_region`
 - `sending_domain_verified`
 - `sending_local_part`
+- `flag_hours`
 - `created`
 - `updated`
 

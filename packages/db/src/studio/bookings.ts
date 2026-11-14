@@ -103,6 +103,11 @@ export type BookingView = {
   status: BookingStatus;
   /** A request still unanswered within OWNER_FLAG_HOURS of its start: the owner's to act on. */
   flagged: boolean;
+  /**
+   * The viewer may answer, move or reschedule it: a barber their own; the owner his own
+   * chair's or a flagged one (mayTakeOver holds the same rule on the server).
+   */
+  canAct: boolean;
 };
 
 /** A&M: the default for how long before its start an unanswered request flags to the owner. */
@@ -210,6 +215,7 @@ function toView(
     note: str(r.note),
     status: status(r.status),
     flagged: isFlagged(status(r.status), at, Date.now(), flagHours),
+    canAct: true,
   };
 }
 
@@ -646,7 +652,7 @@ export async function listBookings(
   ctx: OrgContext,
   opts: { from?: string; seatId?: string } = {},
   now = Date.now(),
-): Promise<{ tz: string; bookings: BookingView[] }> {
+): Promise<{ tz: string; flagHours: number; bookings: BookingView[] }> {
   requireStudio(ctx, "read");
   return studioRead(async (pb) => {
     const visible = await visibleSeatIds(pb, ctx);
@@ -659,7 +665,10 @@ export async function listBookings(
       await seatFor(pb, ctx, opts.seatId);
       seatIds = [opts.seatId];
     }
-    if (seatIds !== "all" && seatIds.length === 0) return { tz, bookings: [] };
+    if (seatIds !== "all" && seatIds.length === 0) {
+      return { tz, flagHours, bookings: [] };
+    }
+    const ownId = isManager(ctx) ? ((await ownSeat(pb, ctx))?.id ?? "") : "";
     const seats = await pb.collection("studio_seats").getFullList({
       filter: pb.filter("organization = {:org}", { org: ctx.orgId }),
       fields: "id,name",
@@ -680,8 +689,12 @@ export async function listBookings(
     const bookings = rows
       .filter((r) => !keep || keep.has(str(r.seat)))
       .map((r) => toView(r, names.get(str(r.seat)) ?? "", tz, flagHours))
+      .map((b) => ({
+        ...b,
+        canAct: !isManager(ctx) || b.seatId === ownId || b.flagged,
+      }))
       .filter((b) => b.date >= from);
-    return { tz, bookings };
+    return { tz, flagHours, bookings };
   });
 }
 
@@ -744,6 +757,10 @@ export async function setBookingStatus(
     // The barber's own seat only (another barber's booking is NotFound).
     const seat = await seatFor(pb, ctx, str(r.seat));
     if (r.status === to) return null;
+    // The owner answers another barber's request only once it is flagged.
+    if (status(r.status) === "requested") {
+      await mayTakeOver(pb, ctx, r, deps.now ?? Date.now());
+    }
     if (!bookingTransition(status(r.status), to)) {
       throw new InvalidInput("That booking can't change that way any more.");
     }
@@ -983,15 +1000,26 @@ export async function rescheduleBooking(
       Math.max(num(r.duration_minutes), 5) * 60_000;
     const startIso = new Date(start).toISOString();
     const endIso = new Date(start + length).toISOString();
-    const clash = await pb.collection("studio_bookings").getList(1, 1, {
-      filter: pb.filter(
-        "organization = {:org} && seat = {:s} && id != {:id} && (status = 'confirmed' || status = 'requested') && starts_at < {:end} && ends_at > {:start}",
-        { org: ctx.orgId, s: seat.id, id: r.id, start: startIso, end: endIso },
-      ),
-      fields: "id",
-    });
-    if (clash.items[0]) {
-      throw new InvalidInput("There's already a booking then.");
+    const was = Date.parse(str(r.starts_at));
+    if (start === was) throw new InvalidInput("Pick a different time.");
+    // Same rules as booking online (hours, time off, other bookings), on a 5-minute grid.
+    const busy = (await confirmedBusy(pb, ctx.orgId, seat.id, date)).filter(
+      (b) => b.start !== was,
+    );
+    const open = openSlots({
+      date,
+      hours: hoursOf(seat),
+      timeOff: await timeOffOf(pb, ctx.orgId, seat.id),
+      busy,
+      durationMin: Math.round(length / 60_000),
+      tz: shop.tz,
+      now,
+      stepMin: 5,
+    }).some((s) => s.startsAt === start);
+    if (!open) {
+      throw new InvalidInput(
+        `${str(seat.name)} isn't open then (hours, time off or another booking).`,
+      );
     }
     await commit(
       pb,
@@ -1021,18 +1049,27 @@ export async function rescheduleBooking(
       seat,
       shop,
       start,
+      wasRequest: st === "requested",
       replyTo: await bookingReplyTo(pb, ctx.orgId, str(seat.user)),
     };
   });
   const barber = str(done.seat.name);
   const when = whenLabel(done.start, done.shop.tz);
+  const mail = done.wasRequest
+    ? {
+        subject: `You're booked with ${barber}, ${when}`,
+        lead: `${barber || "Your barber"} confirmed your booking at ${done.shop.name} for a new time: ${when}. If that doesn't work, cancel below or get in touch.`,
+      }
+    : {
+        subject: `New time with ${barber}: ${when}`,
+        lead: `${barber || "Your barber"} moved your booking at ${done.shop.name} to ${when}. If that time doesn't work, cancel below or get in touch.`,
+      };
   await sendEmail(
     { kind: "org", ctx, orgId: ctx.orgId },
     "booking.notice",
     str(done.r.client_email),
     {
-      subject: `New time with ${barber}: ${when}`,
-      lead: `${barber || "Your barber"} moved your booking at ${done.shop.name} to ${when}. If that time doesn't work, cancel below or get in touch.`,
+      ...mail,
       facts: [
         ["Barber", barber],
         ["Service", str(done.r.service_name)],
@@ -1044,12 +1081,6 @@ export async function rescheduleBooking(
     },
     { transport: deps.transport, replyTo: done.replyTo },
   ).catch(() => console.error("[studio] reschedule email not sent"));
-}
-
-/** The shop's flag hours (Bookings screen). */
-export async function getFlagHours(ctx: OrgContext): Promise<number> {
-  requireStudio(ctx, "read");
-  return studioRead(async (pb) => (await shopOf(pb, ctx.orgId)).flagHours);
 }
 
 /** Owner/admin: how many hours before an unanswered request flags to the owner. */
@@ -1115,12 +1146,14 @@ export async function runStudioFlags(
     }),
   );
   let flagged = 0;
+  const shops = new Map<string, Shop>();
   for (const r of due) {
     const orgId = str(r.organization);
     const key = `booking:${r.id}`;
     const facts = await withSuperuser(async (pb) => {
       if (!(await studioActive(pb, orgId))) return null;
-      const shop = await shopOf(pb, orgId);
+      const shop = shops.get(orgId) ?? (await shopOf(pb, orgId));
+      shops.set(orgId, shop);
       const start = Date.parse(str(r.starts_at));
       if (!isFlagged("requested", start, now, shop.flagHours)) return null;
       const managers = await pb.collection("memberships").getFullList({

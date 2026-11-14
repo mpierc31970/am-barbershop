@@ -14,7 +14,6 @@ import {
   listMissedBookings,
   listSeats,
   listTeamAlerts,
-  mySeatId,
   markAllRead,
   statsTimeZone,
   type BellAlert,
@@ -202,7 +201,7 @@ export default async function AlertsPage({
   const teamRows = team
     ? await listTeamAlerts(ctx).catch(() => [] as TeamAlert[])
     : [];
-  const [{ rows, tz, failed }, bookings, missed, note, seats, ownId] =
+  const [{ rows, tz, failed }, bookings, missed, note, seats] =
     await Promise.all([
       loadAlerts(ctx),
       // Only the bookings this person may see (a barber their own); none without the add-on.
@@ -212,7 +211,6 @@ export default async function AlertsPage({
       listMissedBookings(ctx).catch(() => [] as MissedView[]),
       readStudioNote(),
       manager ? listSeats(ctx).catch(() => []) : Promise.resolve([]),
-      mySeatId(ctx).catch(() => null),
     ]);
   const byId = new Map(bookings.map((b) => [b.id, b]));
   const missedById = new Map(missed.map((m) => [m.id, m]));
@@ -308,7 +306,7 @@ export default async function AlertsPage({
                   />
                 ) : null}
                 <div className="flex flex-wrap gap-2">
-                  {act.decide && b ? (
+                  {act.decide && b?.canAct ? (
                     <>
                       <Decide
                         id={b.id}
@@ -341,10 +339,10 @@ export default async function AlertsPage({
                   ) : null}
                   {b &&
                   (b.status === "requested" || b.status === "confirmed") &&
-                  (!manager || b.seatId === ownId || b.flagged) ? (
+                  b.canAct ? (
                     <RescheduleForm b={b} back="/hub/alerts" />
                   ) : null}
-                  {manager && b?.flagged ? (
+                  {manager && b?.canAct && b.status !== "declined" ? (
                     <MoveForm b={b} seats={seats} back="/hub/alerts" />
                   ) : null}
                   {!act.client && a.href && a.href !== "/hub/alerts" ? (

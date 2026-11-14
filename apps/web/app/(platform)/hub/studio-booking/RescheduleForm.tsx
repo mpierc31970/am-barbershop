@@ -22,15 +22,16 @@ export function RescheduleForm({
     >
       <input type="hidden" name="bookingId" value={b.id} />
       {back ? <input type="hidden" name="back" value={back} /> : null}
-      <label htmlFor={`day-${b.id}`}>New time</label>
-      <input
-        id={`day-${b.id}`}
-        type="date"
-        name="date"
-        required
-        defaultValue={b.date}
-        className={FIELD}
-      />
+      <label className="flex items-center gap-2">
+        New time
+        <input
+          type="date"
+          name="date"
+          required
+          defaultValue={b.date}
+          className={FIELD}
+        />
+      </label>
       <input
         aria-label="Time"
         type="time"

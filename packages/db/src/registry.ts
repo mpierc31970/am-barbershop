@@ -302,6 +302,7 @@ export const TENANT_COLLECTIONS = {
       // P14 (14-09, P14-P20): the owner's sending local part. sending_domain and
       // sending_status are system state, not tenant content, so they stay out.
       "sending_local_part",
+      "flag_hours",
       "created",
       "updated",
     ],

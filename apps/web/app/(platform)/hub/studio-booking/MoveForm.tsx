@@ -24,23 +24,24 @@ export function MoveForm({
     >
       <input type="hidden" name="bookingId" value={b.id} />
       {back ? <input type="hidden" name="back" value={back} /> : null}
-      <label htmlFor={`move-${b.id}`}>Move to</label>
-      <select
-        id={`move-${b.id}`}
-        name="seatId"
-        required
-        defaultValue=""
-        className="min-h-9 rounded border border-hub-border-strong bg-hub-surface px-2"
-      >
-        <option value="" disabled>
-          Pick a barber
-        </option>
-        {others.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name}
+      <label className="flex items-center gap-2">
+        Move to
+        <select
+          name="seatId"
+          required
+          defaultValue=""
+          className="min-h-9 rounded border border-hub-border-strong bg-hub-surface px-2"
+        >
+          <option value="" disabled>
+            Pick a barber
           </option>
-        ))}
-      </select>
+          {others.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </label>
       <Button type="submit" size="sm" variant="secondary">
         Transfer
       </Button>

@@ -1,11 +1,9 @@
 // /hub/studio-booking/bookings: upcoming bookings. The owner sees every barber (filter by
 // one with ?seat=); a barber sees only their own (listBookings in @cds/db decides).
 import {
-  getFlagHours,
   listBookings,
   listSeats,
   MAX_FLAG_HOURS,
-  mySeatId,
   type BookingView,
 } from "@cds/db";
 import { Badge, Button, EmptyState, InlineAlert } from "@cds/ui/hub";
@@ -83,15 +81,11 @@ export default async function BookingsPage({ searchParams }: Props) {
     typeof sp.seat === "string" && /^[a-z0-9]{15}$/.test(sp.seat)
       ? sp.seat
       : "";
-  const [seats, list, ownId, flagHours] = await Promise.all([
+  const [seats, list] = await Promise.all([
     listSeats(ctx),
     listBookings(ctx, seatParam ? { seatId: seatParam } : {}),
-    mySeatId(ctx).catch(() => null),
-    manager ? getFlagHours(ctx).catch(() => 24) : Promise.resolve(24),
   ]);
-  // Barbers answer for their own bookings; the owner steps in on his own chair or once flagged.
-  const canAct = (b: BookingView) =>
-    !manager || b.seatId === ownId || b.flagged;
+  const flagHours = list.flagHours;
   const note = await readStudioNote();
   const byDay = new Map<string, BookingView[]>();
   for (const b of list.bookings) {
@@ -203,7 +197,7 @@ export default async function BookingsPage({ searchParams }: Props) {
                     {b.reference}
                   </p>
                   {b.note ? <p className="text-sm">“{b.note}”</p> : null}
-                  {b.status === "requested" && canAct(b) ? (
+                  {b.status === "requested" && b.canAct ? (
                     <div className="flex flex-wrap gap-2">
                       <StatusButton b={b} to="confirmed" label="Approve" />
                       <StatusButton b={b} to="declined" label="Decline" />
@@ -221,14 +215,12 @@ export default async function BookingsPage({ searchParams }: Props) {
                     </div>
                   ) : null}
                   {(b.status === "requested" || b.status === "confirmed") &&
-                  canAct(b) ? (
+                  b.canAct ? (
                     <RescheduleForm b={b} />
                   ) : null}
                   {manager &&
-                  (b.flagged ||
-                    (b.seatId === ownId &&
-                      (b.status === "requested" ||
-                        b.status === "confirmed"))) ? (
+                  b.canAct &&
+                  (b.status === "requested" || b.status === "confirmed") ? (
                     <MoveForm b={b} seats={seats} />
                   ) : null}
                 </li>
