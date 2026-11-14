@@ -5,6 +5,7 @@ import {
   bookingTransition,
   CANCEL_CUTOFF_MS,
   clientCanCancel,
+  flagHoursOf,
   isFlagged,
   OWNER_FLAG_HOURS,
   verifyCancelToken,
@@ -91,5 +92,14 @@ describe("owner flag (A&M)", () => {
       true,
     );
     expect(isFlagged("confirmed", start, start - h)).toBe(false);
+  });
+});
+
+describe("flag hours", () => {
+  it("1 to 168 whole hours; anything else is the 24-hour default", () => {
+    expect(flagHoursOf(6)).toBe(6);
+    expect(flagHoursOf(0)).toBe(OWNER_FLAG_HOURS);
+    expect(flagHoursOf(500)).toBe(OWNER_FLAG_HOURS);
+    expect(isFlagged("requested", 10 * 3_600_000, 5 * 3_600_000, 6)).toBe(true);
   });
 });

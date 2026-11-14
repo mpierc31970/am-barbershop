@@ -1,10 +1,21 @@
 // /hub/studio-booking/bookings: upcoming bookings. The owner sees every barber (filter by
 // one with ?seat=); a barber sees only their own (listBookings in @cds/db decides).
-import { listBookings, listSeats, mySeatId, type BookingView } from "@cds/db";
+import {
+  getFlagHours,
+  listBookings,
+  listSeats,
+  MAX_FLAG_HOURS,
+  mySeatId,
+  type BookingView,
+} from "@cds/db";
 import { Badge, Button, EmptyState, InlineAlert } from "@cds/ui/hub";
 import { ScreenHeader } from "@cds/ui/hub/shell";
 import type { Metadata } from "next";
-import { bookingStatusAction } from "../../../../actions/studio";
+import {
+  bookingStatusAction,
+  setFlagHoursAction,
+} from "../../../../actions/studio";
+import { RescheduleForm } from "../RescheduleForm";
 import { MoveForm } from "../MoveForm";
 import { requireHubSession } from "../../../../../lib/session";
 import {
@@ -72,11 +83,15 @@ export default async function BookingsPage({ searchParams }: Props) {
     typeof sp.seat === "string" && /^[a-z0-9]{15}$/.test(sp.seat)
       ? sp.seat
       : "";
-  const [seats, list, ownId] = await Promise.all([
+  const [seats, list, ownId, flagHours] = await Promise.all([
     listSeats(ctx),
     listBookings(ctx, seatParam ? { seatId: seatParam } : {}),
     mySeatId(ctx).catch(() => null),
+    manager ? getFlagHours(ctx).catch(() => 24) : Promise.resolve(24),
   ]);
+  // Barbers answer for their own bookings; the owner steps in on his own chair or once flagged.
+  const canAct = (b: BookingView) =>
+    !manager || b.seatId === ownId || b.flagged;
   const note = await readStudioNote();
   const byDay = new Map<string, BookingView[]>();
   for (const b of list.bookings) {
@@ -95,6 +110,30 @@ export default async function BookingsPage({ searchParams }: Props) {
         <InlineAlert tone={note.tone === "success" ? "success" : "error"}>
           {note.text}
         </InlineAlert>
+      ) : null}
+      {manager ? (
+        <form
+          action={setFlagHoursAction}
+          className="flex flex-wrap items-center gap-2 text-sm"
+        >
+          <label htmlFor="flag-hours">
+            Alert me when a barber hasn&apos;t answered a request
+          </label>
+          <input
+            id="flag-hours"
+            name="hours"
+            type="number"
+            min={1}
+            max={MAX_FLAG_HOURS}
+            required
+            defaultValue={flagHours}
+            className="min-h-9 w-20 rounded border border-hub-border-strong bg-hub-surface px-2"
+          />
+          <span>hours before</span>
+          <Button type="submit" size="sm" variant="secondary">
+            Save
+          </Button>
+        </form>
       ) : null}
       {manager && seats.length > 1 ? (
         <nav aria-label="Barber" className="flex flex-wrap gap-2 text-sm">
@@ -164,7 +203,7 @@ export default async function BookingsPage({ searchParams }: Props) {
                     {b.reference}
                   </p>
                   {b.note ? <p className="text-sm">“{b.note}”</p> : null}
-                  {b.status === "requested" ? (
+                  {b.status === "requested" && canAct(b) ? (
                     <div className="flex flex-wrap gap-2">
                       <StatusButton b={b} to="confirmed" label="Approve" />
                       <StatusButton b={b} to="declined" label="Decline" />
@@ -180,6 +219,10 @@ export default async function BookingsPage({ searchParams }: Props) {
                         label="Cancel and email client"
                       />
                     </div>
+                  ) : null}
+                  {(b.status === "requested" || b.status === "confirmed") &&
+                  canAct(b) ? (
+                    <RescheduleForm b={b} />
                   ) : null}
                   {manager &&
                   (b.flagged ||

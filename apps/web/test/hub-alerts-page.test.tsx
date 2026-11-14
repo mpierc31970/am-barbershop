@@ -8,6 +8,8 @@ const db = vi.hoisted(() => ({
   listBell: vi.fn(),
   listBookings: vi.fn(),
   listMissedBookings: vi.fn(async () => []),
+  listSeats: vi.fn(async () => []),
+  mySeatId: vi.fn(async () => null),
   markAllRead: vi.fn(),
   statsTimeZone: vi.fn(),
 }));

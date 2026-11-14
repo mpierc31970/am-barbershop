@@ -14,6 +14,7 @@ import {
   listMissedBookings,
   listSeats,
   listTeamAlerts,
+  mySeatId,
   markAllRead,
   statsTimeZone,
   type BellAlert,
@@ -39,6 +40,7 @@ import { GuardedLink } from "../GuardedLink";
 import { ALL_NEEDS_YOU_FAILED } from "../nav";
 import { alertActions, type ContactLink } from "./alert-actions";
 import { MoveForm } from "../studio-booking/MoveForm";
+import { RescheduleForm } from "../studio-booking/RescheduleForm";
 import { DecideButton } from "./DecideButton";
 
 export const metadata: Metadata = { title: "Alerts" };
@@ -200,7 +202,7 @@ export default async function AlertsPage({
   const teamRows = team
     ? await listTeamAlerts(ctx).catch(() => [] as TeamAlert[])
     : [];
-  const [{ rows, tz, failed }, bookings, missed, note, seats] =
+  const [{ rows, tz, failed }, bookings, missed, note, seats, ownId] =
     await Promise.all([
       loadAlerts(ctx),
       // Only the bookings this person may see (a barber their own); none without the add-on.
@@ -210,6 +212,7 @@ export default async function AlertsPage({
       listMissedBookings(ctx).catch(() => [] as MissedView[]),
       readStudioNote(),
       manager ? listSeats(ctx).catch(() => []) : Promise.resolve([]),
+      mySeatId(ctx).catch(() => null),
     ]);
   const byId = new Map(bookings.map((b) => [b.id, b]));
   const missedById = new Map(missed.map((m) => [m.id, m]));
@@ -335,6 +338,11 @@ export default async function AlertsPage({
                       seatId={offer.seatId}
                       mediaId={offer.mediaId}
                     />
+                  ) : null}
+                  {b &&
+                  (b.status === "requested" || b.status === "confirmed") &&
+                  (!manager || b.seatId === ownId || b.flagged) ? (
+                    <RescheduleForm b={b} back="/hub/alerts" />
                   ) : null}
                   {manager && b?.flagged ? (
                     <MoveForm b={b} seats={seats} back="/hub/alerts" />

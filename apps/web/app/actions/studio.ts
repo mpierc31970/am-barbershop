@@ -20,6 +20,8 @@ import {
   saveSeatService,
   SEAT_SOCIALS,
   remindAlert,
+  rescheduleBooking,
+  setFlagHours,
   setBookingStatus,
   transferBooking,
   undoLeasePayment,
@@ -363,6 +365,30 @@ export async function transferBookingAction(form: FormData): Promise<void> {
       );
     },
   );
+}
+
+/** Move a coming booking to a new time (Bookings and Alerts; Alerts acts in place). */
+export async function rescheduleBookingAction(form: FormData): Promise<void> {
+  const onAlerts = field(form, "back") === "/hub/alerts";
+  await act(
+    onAlerts ? null : `${STUDIO_BASE}/bookings`,
+    "New time saved. The client was emailed.",
+    async ({ ctx }) => {
+      await rescheduleBooking(
+        ctx,
+        idField(form, "bookingId"),
+        field(form, "date"),
+        field(form, "time"),
+      );
+    },
+  );
+}
+
+/** Owner/admin: hours before a booking that an unanswered request flags to the owner. */
+export async function setFlagHoursAction(form: FormData): Promise<void> {
+  await act(`${STUDIO_BASE}/bookings`, "Saved.", async ({ ctx }) => {
+    await setFlagHours(ctx, field(form, "hours"));
+  });
 }
 
 /** Owner/admin, Team alerts: remind a barber about an alert they haven't opened. */

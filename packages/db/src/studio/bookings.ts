@@ -27,6 +27,7 @@ import { SlidingWindowLimiter } from "../rate-limit";
 import { newRecordId } from "../repository";
 import { hoursOf } from "./schedule";
 import {
+  isManager,
   num,
   ownSeat,
   requireManager,
@@ -43,6 +44,7 @@ import {
   isDate,
   isTime,
   openSlots,
+  zonedToUtc,
   slotMinutesOf,
   utcToZoned,
   type Busy,
@@ -103,19 +105,27 @@ export type BookingView = {
   flagged: boolean;
 };
 
-/** A&M: a request still unanswered this long before its start is flagged to the owner. */
+/** A&M: the default for how long before its start an unanswered request flags to the owner. */
 export const OWNER_FLAG_HOURS = 24;
+/** The owner picks 1 hour to a week (business_profile.flag_hours). */
+export const MAX_FLAG_HOURS = 168;
 
-/** True when the barber let a request sit into the owner's window (and it hasn't ended). */
+export function flagHoursOf(v: unknown): number {
+  const n = num(v);
+  return n >= 1 && n <= MAX_FLAG_HOURS ? Math.trunc(n) : OWNER_FLAG_HOURS;
+}
+
+/** True when the barber let a request sit into the owner's window. */
 export function isFlagged(
   st: BookingStatus,
   startsAtMs: number,
   now = Date.now(),
+  hours = OWNER_FLAG_HOURS,
 ): boolean {
-  return st === "requested" && now >= startsAtMs - OWNER_FLAG_HOURS * 3_600_000;
+  return st === "requested" && now >= startsAtMs - hours * 3_600_000;
 }
 
-type Shop = { tz: string; name: string; phone: string };
+type Shop = { tz: string; name: string; phone: string; flagHours: number };
 
 async function shopOf(pb: PocketBase, orgId: string): Promise<Shop> {
   const org = await pb
@@ -124,11 +134,16 @@ async function shopOf(pb: PocketBase, orgId: string): Promise<Shop> {
   const profile = await pb
     .collection("business_profile")
     .getFirstListItem(pb.filter("organization = {:org}", { org: orgId }), {
-      fields: "time_zone,phone",
+      fields: "time_zone,phone,flag_hours",
     })
     .catch(() => null);
   const tz = str(profile?.time_zone) || "America/Chicago";
-  return { tz, name: str(org.name), phone: str(profile?.phone) };
+  return {
+    tz,
+    name: str(org.name),
+    phone: str(profile?.phone),
+    flagHours: flagHoursOf(profile?.flag_hours),
+  };
 }
 
 /**
@@ -170,7 +185,12 @@ function status(v: unknown): BookingStatus {
     : "confirmed";
 }
 
-function toView(r: RecordModel, barber: string, tz: string): BookingView {
+function toView(
+  r: RecordModel,
+  barber: string,
+  tz: string,
+  flagHours = OWNER_FLAG_HOURS,
+): BookingView {
   const at = Date.parse(str(r.starts_at));
   const local = utcToZoned(at, tz);
   return {
@@ -189,7 +209,7 @@ function toView(r: RecordModel, barber: string, tz: string): BookingView {
     clientPhone: str(r.client_phone),
     note: str(r.note),
     status: status(r.status),
-    flagged: isFlagged(status(r.status), at),
+    flagged: isFlagged(status(r.status), at, Date.now(), flagHours),
   };
 }
 
@@ -630,7 +650,7 @@ export async function listBookings(
   requireStudio(ctx, "read");
   return studioRead(async (pb) => {
     const visible = await visibleSeatIds(pb, ctx);
-    const { tz } = await shopOf(pb, ctx.orgId);
+    const { tz, flagHours } = await shopOf(pb, ctx.orgId);
     const from =
       opts.from && isDate(opts.from) ? opts.from : utcToZoned(now, tz).date;
     let seatIds: string[] | "all" = visible;
@@ -659,7 +679,7 @@ export async function listBookings(
     const keep = seatIds === "all" ? null : new Set(seatIds);
     const bookings = rows
       .filter((r) => !keep || keep.has(str(r.seat)))
-      .map((r) => toView(r, names.get(str(r.seat)) ?? "", tz))
+      .map((r) => toView(r, names.get(str(r.seat)) ?? "", tz, flagHours))
       .filter((b) => b.date >= from);
     return { tz, bookings };
   });
@@ -803,14 +823,7 @@ export async function transferBooking(
     if (st !== "requested" && st !== "confirmed") {
       throw new InvalidInput("Only a coming booking can move.");
     }
-    // Barbers answer for their own bookings: the owner moves one only once it is flagged
-    // (no answer by OWNER_FLAG_HOURS before), or one of his own chair's.
-    const mine = (await ownSeat(pb, ctx))?.id === str(r.seat);
-    if (!mine && !isFlagged(st, Date.parse(str(r.starts_at)), now)) {
-      throw new InvalidInput(
-        `The barber has until ${OWNER_FLAG_HOURS} hours before to answer.`,
-      );
-    }
+    await mayTakeOver(pb, ctx, r, now);
     if (Date.parse(str(r.ends_at)) <= now) {
       throw new InvalidInput("That booking is over.");
     }
@@ -901,11 +914,189 @@ export async function transferBooking(
   return { barber };
 }
 
+/**
+ * Barbers answer for their own bookings. The owner (or an admin) takes one over only once it
+ * is flagged (still unanswered inside the shop's flag hours) or when it is his own chair's.
+ */
+async function mayTakeOver(
+  pb: PocketBase,
+  ctx: OrgContext,
+  r: RecordModel,
+  now: number,
+): Promise<void> {
+  const own = await ownSeat(pb, ctx);
+  if (own?.id === str(r.seat)) return;
+  if (!isManager(ctx)) throw new NotFound();
+  const { flagHours } = await shopOf(pb, ctx.orgId);
+  const start = Date.parse(str(r.starts_at));
+  if (!isFlagged(status(r.status), start, now, flagHours)) {
+    throw new InvalidInput(
+      `The barber has until ${flagHours} hours before to answer.`,
+    );
+  }
+}
+
+/**
+ * A&M: move a coming booking (requested or confirmed) to a new day and time on the same chair.
+ * The barber on their own; the owner on his own chair's or a flagged one (mayTakeOver). Picking
+ * the time answers the request: it becomes confirmed, and the client is emailed the new time
+ * with their cancel link (and gets the day-before reminder again).
+ */
+export async function rescheduleBooking(
+  ctx: OrgContext,
+  bookingId: string,
+  date: unknown,
+  time: unknown,
+  deps: BookingDeps = {},
+): Promise<void> {
+  requireStudio(ctx, "write");
+  if (!isDate(date) || !isTime(time)) {
+    throw new InvalidInput("Pick a day and a time.");
+  }
+  const now = deps.now ?? Date.now();
+  const done = await studioWrite(ctx, async (pb) => {
+    const r = await pb
+      .collection("studio_bookings")
+      .getFirstListItem(
+        pb.filter("id = {:id} && organization = {:org}", {
+          id: bookingId,
+          org: ctx.orgId,
+        }),
+      )
+      .catch(() => {
+        throw new NotFound();
+      });
+    const seat = await seatFor(pb, ctx, str(r.seat));
+    const st = status(r.status);
+    if (st !== "requested" && st !== "confirmed") {
+      throw new InvalidInput("Only a coming booking can move.");
+    }
+    if (Date.parse(str(r.ends_at)) <= now) {
+      throw new InvalidInput("That booking is over.");
+    }
+    await mayTakeOver(pb, ctx, r, now);
+    const shop = await shopOf(pb, ctx.orgId);
+    const start = zonedToUtc(date, time, shop.tz);
+    if (!(start > now)) throw new InvalidInput("Pick a time from now on.");
+    const length =
+      Date.parse(str(r.ends_at)) - Date.parse(str(r.starts_at)) ||
+      Math.max(num(r.duration_minutes), 5) * 60_000;
+    const startIso = new Date(start).toISOString();
+    const endIso = new Date(start + length).toISOString();
+    const clash = await pb.collection("studio_bookings").getList(1, 1, {
+      filter: pb.filter(
+        "organization = {:org} && seat = {:s} && id != {:id} && (status = 'confirmed' || status = 'requested') && starts_at < {:end} && ends_at > {:start}",
+        { org: ctx.orgId, s: seat.id, id: r.id, start: startIso, end: endIso },
+      ),
+      fields: "id",
+    });
+    if (clash.items[0]) {
+      throw new InvalidInput("There's already a booking then.");
+    }
+    await commit(
+      pb,
+      ctx,
+      [
+        {
+          collection: "studio_bookings",
+          op: "update",
+          id: r.id,
+          body: {
+            starts_at: startIso,
+            ends_at: endIso,
+            status: "confirmed",
+            reminder_sent: false,
+          },
+        },
+      ],
+      {
+        action: "studio.booking.reschedule",
+        targetCollection: "studio_bookings",
+        targetId: r.id,
+        meta: { from: str(r.starts_at), to: startIso },
+      },
+    );
+    return {
+      r,
+      seat,
+      shop,
+      start,
+      replyTo: await bookingReplyTo(pb, ctx.orgId, str(seat.user)),
+    };
+  });
+  const barber = str(done.seat.name);
+  const when = whenLabel(done.start, done.shop.tz);
+  await sendEmail(
+    { kind: "org", ctx, orgId: ctx.orgId },
+    "booking.notice",
+    str(done.r.client_email),
+    {
+      subject: `New time with ${barber}: ${when}`,
+      lead: `${barber || "Your barber"} moved your booking at ${done.shop.name} to ${when}. If that time doesn't work, cancel below or get in touch.`,
+      facts: [
+        ["Barber", barber],
+        ["Service", str(done.r.service_name)],
+        ["When", when],
+        ["Booking", str(done.r.reference)],
+      ],
+      why: `You're getting this because you booked at ${done.shop.name}.${contactLine("Questions?", barber, done.shop, done.replyTo.length > 0)}`,
+      ...cancelButton(done.r.id),
+    },
+    { transport: deps.transport, replyTo: done.replyTo },
+  ).catch(() => console.error("[studio] reschedule email not sent"));
+}
+
+/** The shop's flag hours (Bookings screen). */
+export async function getFlagHours(ctx: OrgContext): Promise<number> {
+  requireStudio(ctx, "read");
+  return studioRead(async (pb) => (await shopOf(pb, ctx.orgId)).flagHours);
+}
+
+/** Owner/admin: how many hours before an unanswered request flags to the owner. */
+export async function setFlagHours(ctx: OrgContext, v: unknown): Promise<void> {
+  requireManager(ctx, "write");
+  const n = typeof v === "string" ? Number(v.trim()) : Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > MAX_FLAG_HOURS) {
+    throw new InvalidInput(`Enter whole hours from 1 to ${MAX_FLAG_HOURS}.`);
+  }
+  await studioWrite(ctx, async (pb) => {
+    const profile = await pb
+      .collection("business_profile")
+      .getFirstListItem(
+        pb.filter("organization = {:org}", { org: ctx.orgId }),
+        {
+          fields: "id",
+        },
+      )
+      .catch(() => {
+        throw new InvalidInput("Fill in your business details first.");
+      });
+    await commit(
+      pb,
+      ctx,
+      [
+        {
+          collection: "business_profile",
+          op: "update",
+          id: profile.id,
+          body: { flag_hours: n },
+        },
+      ],
+      {
+        action: "studio.flag_hours",
+        targetCollection: "business_profile",
+        targetId: profile.id,
+        meta: { hours: n },
+      },
+    );
+  });
+}
+
 // ---------------------------------------------------------------- jobs
 
 /**
  * A&M: alert the owner(s) once about each request its barber hasn't answered by
- * OWNER_FLAG_HOURS before the start (or that was made inside that window and is still open).
+ * the shop's flag hours (default OWNER_FLAG_HOURS) before the start (or that was made inside that window and is still open).
  * Once per booking: skipped when a manager already has its `booking:<id>` alert.
  */
 export async function runStudioFlags(
@@ -918,7 +1109,7 @@ export async function runStudioFlags(
         "status = 'requested' && starts_at > {:now} && starts_at < {:to}",
         {
           now: new Date(now).toISOString(),
-          to: new Date(now + OWNER_FLAG_HOURS * 3_600_000).toISOString(),
+          to: new Date(now + MAX_FLAG_HOURS * 3_600_000).toISOString(),
         },
       ),
     }),
@@ -929,6 +1120,9 @@ export async function runStudioFlags(
     const key = `booking:${r.id}`;
     const facts = await withSuperuser(async (pb) => {
       if (!(await studioActive(pb, orgId))) return null;
+      const shop = await shopOf(pb, orgId);
+      const start = Date.parse(str(r.starts_at));
+      if (!isFlagged("requested", start, now, shop.flagHours)) return null;
       const managers = await pb.collection("memberships").getFullList({
         filter: pb.filter(
           "organization = {:o} && (role = 'owner' || role = 'admin')",
@@ -948,7 +1142,7 @@ export async function runStudioFlags(
       const seat = await pb
         .collection("studio_seats")
         .getOne(str(r.seat), { fields: "name" });
-      return { barber: str(seat.name), shop: await shopOf(pb, orgId) };
+      return { barber: str(seat.name), shop };
     }).catch(() => null);
     if (!facts) continue;
     const when = whenLabel(Date.parse(str(r.starts_at)), facts.shop.tz);
