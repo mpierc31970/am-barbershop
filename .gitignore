@@ -63,3 +63,9 @@ cds-website.slnx
 
 # Lighthouse CI reports (npm run lighthouse; filesystem upload only, 07-33)
 .lighthouseci/
+
+# base runtime state
+.base/*
+!.base/base.toml
+!.base/domains.toml
+!.base/handoffs/

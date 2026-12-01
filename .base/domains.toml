@@ -1,0 +1,10 @@
+[[domain]]
+name = "am-barbershop"
+mode = "triggered"
+prompt_keywords = []
+file_keywords = []
+paths = ["C:/Users/guypa/am-barbershop"]
+exclude = []
+rules = []
+commands = []
+command_activation = "both"
