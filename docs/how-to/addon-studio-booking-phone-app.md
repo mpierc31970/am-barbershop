@@ -12,11 +12,11 @@ Put the hub on your phone like an app and get a buzz when a client books with yo
 
 | # | Screen / route | Action | Expected result |
 |---|---|---|---|
-| 1 | iPhone: Safari | Open **Safari** (it must be Safari) and go to `https://barber.needtobeedgy.com/sign-in` | The A&M sign-in page opens |
+| 1 | iPhone: Safari | Open **Safari** (it must be Safari) and go to `https://barbertest.needtobeedgy.com/sign-in` | The A&M sign-in page opens |
 | 2 | iPhone: Safari | Sign in | Your hub opens |
 | 3 | iPhone: Safari | Tap **Share** (the square with the arrow), then **Add to Home Screen** | The add screen opens |
 | 4 | iPhone: Add to Home Screen | Keep **Open as Web App** on and tap **Add** | The A&M icon is on your Home Screen |
-| 5 | Android: Chrome | Open **Chrome** and go to `https://barber.needtobeedgy.com/sign-in` | The A&M sign-in page opens |
+| 5 | Android: Chrome | Open **Chrome** and go to `https://barbertest.needtobeedgy.com/sign-in` | The A&M sign-in page opens |
 | 6 | Android: Chrome | Sign in | Your hub opens |
 | 7 | Android: Chrome | Tap the **⋮** menu, then **Add to Home screen** (or **Install app**), then **Install** | The A&M icon is on your Home screen |
 

@@ -178,9 +178,9 @@ describe("layout contract", () => {
       expect(m.html).toContain(m.preheader.replace(/'/g, "&#39;"));
       expect(m.html.match(/<img /g)).toHaveLength(1);
       expect(m.html).toContain(
-        '<img src="https://barber.needtobeedgy.com/am-barber/logo.png" alt="A&amp;M Barber Studio" width="160"',
+        '<img src="https://barbertest.needtobeedgy.com/am-barber/logo.png" alt="A&amp;M Barber Studio" width="160"',
       );
-      expect(m.html).toContain('<a href="https://barber.needtobeedgy.com/"');
+      expect(m.html).toContain('<a href="https://barbertest.needtobeedgy.com/"');
       expect(m.html).toContain("DRAFT: address pending");
     }
   });

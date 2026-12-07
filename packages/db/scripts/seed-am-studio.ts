@@ -31,7 +31,7 @@ import {
   uploadSeatPhoto,
 } from "../src/studio";
 
-const HOST = (process.env.AM_HOST || "barber.needtobeedgy.com").toLowerCase();
+const HOST = (process.env.AM_HOST || "barbertest.needtobeedgy.com").toLowerCase();
 const PLACEHOLDER_BIO =
   "Placeholder profile. This barber's real name, photo and bio are coming soon.";
 

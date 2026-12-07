@@ -35,7 +35,7 @@ reference, not as a roadmap for this site.
 
 | Host | Serves |
 |---|---|
-| `barber.needtobeedgy.com` | The public site, plus `/sign-in`, `/hub/*`, `/staff/*`, `/invite/*` (`SITE_ADMIN_HOST`, middleware `SITE_ADMIN_PATHS`); `CDS_PLATFORM_URL` points here |
+| `barbertest.needtobeedgy.com` | The public site, plus `/sign-in`, `/hub/*`, `/staff/*`, `/invite/*` (`SITE_ADMIN_HOST`, middleware `SITE_ADMIN_PATHS`); `CDS_PLATFORM_URL` points here |
 | `admin.barber.needtobeedgy.com` | `PLATFORM_HOSTS` (must stay set); its pages 301 to the site host, `/api/*` still answers |
 | `api.barber.needtobeedgy.com` | PocketBase (admin `/_/`) |
 | `am-barber.localhost:3000` | Local dev host for the site |
@@ -81,7 +81,7 @@ fork; they work against this PocketBase but are rarely needed here.
 | Coolify | project `A&M Barbershop` (`sd4qjlj1iejgscgqpuwip2sq`), app `am-barbershop-web` (`nimbbo698focxngxsvbxiqoi`), builds `main` from the public GitHub repo with the repo `Dockerfile`; 1g / 1 CPU; env names mirror `.env.local` |
 | PocketBase | container `pocketbase-ambarber`, pinned 0.39.11, loopback `127.0.0.1:8095`, `/root/pocketbase-ambarber/` on the data VPS `31.220.21.126`; superuser in `.env.local` `PB_SUPERUSER_*`, backup bot `PB_BOT_*` |
 | Backups | `/root/pocketbase-ambarber/backup.sh`, cron 04:30, 14 days local + `wasabi:am-barbershop/db` |
-| DNS | Hostinger zone `needtobeedgy.com`: `barber`, `admin.barber` → 82.180.132.176; `api.barber` → 31.220.21.126 |
+| DNS | Hostinger zone `needtobeedgy.com`: `barbertest`, `admin.barber` → 82.180.132.176; `api.barber` → 31.220.21.126 |
 | Proxy | `/root/edge-caddy/Caddyfile` on the data VPS (`api.barber` route) |
 
 Access (same machine credentials as cds-website): `ssh pocketbase-cds` (data VPS),

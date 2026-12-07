@@ -370,7 +370,7 @@ export const HELP_ARTICLES: Readonly<Record<string, HelpArticleData>> = Object.f
       "activate": [
         {
           "screen": "iPhone: Safari",
-          "action": "Open **Safari** (it must be Safari) and go to `https://barber.needtobeedgy.com/sign-in`",
+          "action": "Open **Safari** (it must be Safari) and go to `https://barbertest.needtobeedgy.com/sign-in`",
           "expected": "The A&M sign-in page opens"
         },
         {
@@ -390,7 +390,7 @@ export const HELP_ARTICLES: Readonly<Record<string, HelpArticleData>> = Object.f
         },
         {
           "screen": "Android: Chrome",
-          "action": "Open **Chrome** and go to `https://barber.needtobeedgy.com/sign-in`",
+          "action": "Open **Chrome** and go to `https://barbertest.needtobeedgy.com/sign-in`",
           "expected": "The A&M sign-in page opens"
         },
         {

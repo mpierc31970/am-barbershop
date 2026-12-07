@@ -18,8 +18,8 @@ export const EMAIL_COLORS = {
 
 /** The A&M logo at the top of every email (absolute URL). The plain-text part is unchanged. */
 export const EMAIL_LOGO = {
-  src: "https://barber.needtobeedgy.com/am-barber/logo.png",
-  href: "https://barber.needtobeedgy.com/",
+  src: "https://barbertest.needtobeedgy.com/am-barber/logo.png",
+  href: "https://barbertest.needtobeedgy.com/",
   alt: "A&M Barber Studio",
   width: 160,
 } as const;

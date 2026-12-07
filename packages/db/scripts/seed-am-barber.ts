@@ -61,7 +61,7 @@ const OWNER_EMAIL = (
 ).toLowerCase();
 const OWNER_NAME = "Shop owner";
 const CONTACT_EMAIL = "pierce1970+BarberOwner@gmail.com";
-const HOST = (process.env.AM_HOST || "barber.needtobeedgy.com").toLowerCase();
+const HOST = (process.env.AM_HOST || "barbertest.needtobeedgy.com").toLowerCase();
 const PHONE = "(214) 518-6852";
 const TEL = "tel:+12145186852";
 const ADDRESS = {
